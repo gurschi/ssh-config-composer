@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd -- "${script_dir}/.." && pwd)
+
+# shellcheck source=../lib/config.sh
+. "${repo_root}/lib/config.sh"
+
+usage() {
+  cat <<'USAGE'
+usage: ssh-config-build --fragments DIR --out FILE [--settings FILE]
+
+Compose one ssh config from host fragments. Fragments are read in filename
+order; a later fragment replaces an earlier block with the same Host pattern.
+USAGE
+}
+
+die() {
+  printf 'ssh-config-build: %s\n' "$1" >&2
+  exit 2
+}
+
+fragments_dir=""
+out_file=""
+settings_file=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --fragments|--out|--settings)
+      [ "$#" -ge 2 ] || die "missing value for $1"
+      opt=$1
+      val=$2
+      shift 2
+      case "$opt" in
+        --fragments) fragments_dir=$val ;;
+        --out) out_file=$val ;;
+        --settings) settings_file=$val ;;
+      esac
+      ;;
+    *)
+      die "unknown argument: $1"
+      ;;
+  esac
+done
+
+if [ -n "$settings_file" ]; then
+  [ -f "$settings_file" ] || die "settings file not found: $settings_file"
+  if [ -z "$fragments_dir" ]; then
+    fragments_dir=$(toml_value "$settings_file" fragments || true)
+  fi
+  if [ -z "$out_file" ]; then
+    out_file=$(toml_value "$settings_file" out || true)
+  fi
+fi
+
+[ -n "$fragments_dir" ] || die "no fragments directory given"
+[ -d "$fragments_dir" ] || die "fragments directory not found: $fragments_dir"
+[ -n "$out_file" ] || die "no output file given"
+
+out_dir=$(dirname -- "$out_file")
+if [ ! -d "$out_dir" ]; then
+  mkdir -p -- "$out_dir"
+fi
+
+tmp_file="${out_file}.tmp.$$"
+trap 'rm -f -- "$tmp_file"' EXIT
+
+merge_fragments "$fragments_dir" > "$tmp_file"
+mv -- "$tmp_file" "$out_file"
+printf 'wrote %s\n' "$out_file"
