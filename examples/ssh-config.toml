@@ -1,0 +1,3 @@
+# defaults for bin/ssh-config-build
+fragments = "examples/fragments"
+out = "build/ssh_config"
